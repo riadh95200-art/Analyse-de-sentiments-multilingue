@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Analyse de sentiments : FR · EN · AR</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --grad: linear-gradient(135deg, #6a11cb 0%, #2575fc 100%); }
+        body { font-family: 'Inter', 'Cairo', sans-serif; background: #f2f5fb; }
+        [dir="rtl"], [dir="auto"] { font-family: 'Cairo', 'Inter', sans-serif; }
+
+        .hero { background: var(--grad); color: #fff; padding: 3rem 0 5rem; }
+        .hero h1 { font-weight: 700; }
+        .hero p { color: #e6ecff; }
+        .langues span { background: rgba(255,255,255,.18); border-radius: 50px;
+                        padding: .3rem .9rem; margin: 0 .2rem; font-weight: 600; }
+
+        .contenu { margin-top: -3.5rem; }
+        .carte { border: 0; border-radius: 18px; box-shadow: 0 6px 24px rgba(30, 60, 120, .10); }
+        textarea { resize: vertical; font-size: 1.05rem; }
+        .btn-grad { background: var(--grad); color: #fff; border: 0; font-weight: 600;
+                    padding: .7rem 1.6rem; border-radius: 12px; }
+        .btn-grad:hover { color: #fff; opacity: .92; }
+
+        .emoji-geant { font-size: 4.5rem; line-height: 1; }
+        .jauge { position: relative; height: 14px; border-radius: 10px;
+                 background: linear-gradient(90deg, #dc3545, #adb5bd 50%, #198754); }
+        .marqueur { position: absolute; top: -6px; width: 6px; height: 26px; background: #212529;
+                    border-radius: 4px; transform: translateX(-50%); border: 2px solid #fff; }
+        .tuile { background: #f6f8ff; border-radius: 14px; padding: .9rem; text-align: center; }
+        .tuile small { color: #6c757d; display: block; }
+        .tuile strong { font-size: 1.25rem; }
+
+        .phrase { background: #fff; border-radius: 10px; padding: .7rem 1rem; margin-bottom: .6rem;
+                  border: 1px solid #edf0f7; }
+        .phrase-texte { font-size: 1.05rem; }
+
+        #chargement { display: none; position: fixed; inset: 0; z-index: 2000;
+                      background: rgba(255,255,255,.85); align-items: center;
+                      justify-content: center; flex-direction: column; text-align: center; }
+    </style>
+</head>
+<body>
+
+<div id="chargement">
+    <div class="spinner-border text-primary" style="width:3.5rem;height:3.5rem"></div>
+    <h5 class="mt-3">Analyse en cours…</h5>
+    <p class="text-muted">Au tout premier lancement, le modèle IA est téléchargé<br>(environ 540 Mo). Cela peut prendre quelques minutes.</p>
+</div>
+
+<header class="hero text-center">
+    <div class="container">
+        <h1>🌍 Analyse de sentiments multilingue</h1>
+        <p class="lead mb-3">Détectez l'émotion d'un texte : positif, neutre ou négatif</p>
+        <div class="langues"><span>Français</span><span>English</span><span>العربية</span></div>
+    </div>
+</header>
+
+<main class="container contenu pb-5">
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for categorie, message in messages %}
+            <div class="alert alert-{{ categorie }} shadow-sm">{{ message }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    <!-- ===================== FORMULAIRE ===================== -->
+    <div class="card carte mb-4">
+        <div class="card-body p-4">
+            <form id="formulaire" action="{{ url_for('analyse') }}" method="POST">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                    <label for="rawtext" class="form-label fw-semibold mb-0">✍️ Votre texte</label>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Exemples">
+                        <button type="button" class="btn btn-outline-primary" data-exemple="fr">Exemple FR</button>
+                        <button type="button" class="btn btn-outline-primary" data-exemple="en">Exemple EN</button>
+                        <button type="button" class="btn btn-outline-primary" data-exemple="ar">مثال AR</button>
+                    </div>
+                </div>
+
+                <textarea class="form-control mb-1" id="rawtext" name="rawtext" rows="6" dir="auto"
+                          maxlength="5000" required
+                          placeholder="Écrivez ou collez un texte en français, anglais ou arabe…">{{ texte }}</textarea>
+                <div class="text-end text-muted small mb-3"><span id="compteur">0</span> / 5000 caractères</div>
+
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold" for="langue">🌐 Langue</label>
+                        <select class="form-select" id="langue" name="langue">
+                            <option value="auto" {{ 'selected' if langue_choisie == 'auto' }}>Détection automatique</option>
+                            <option value="fr" {{ 'selected' if langue_choisie == 'fr' }}>Français</option>
+                            <option value="en" {{ 'selected' if langue_choisie == 'en' }}>English</option>
+                            <option value="ar" {{ 'selected' if langue_choisie == 'ar' }}>العربية</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold" for="moteur">⚙️ Moteur d'analyse</label>
+                        <select class="form-select" id="moteur" name="moteur">
+                            <option value="ia" {{ 'selected' if moteur == 'ia' }}>IA multilingue (précis)</option>
+                            <option value="lexique" {{ 'selected' if moteur == 'lexique' }}>Lexique (rapide, approximatif)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 d-flex gap-2">
+                        <button type="submit" class="btn btn-grad flex-grow-1">🚀 Analyser</button>
+                        <a href="{{ url_for('index') }}" class="btn btn-outline-secondary">Effacer</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================== RÉSULTATS ===================== -->
+    {% if r %}
+    <div class="card carte mb-4">
+        <div class="card-body p-4">
+
+            {% if r.avertissement %}
+                <div class="alert alert-warning">⚠️ {{ r.avertissement }}</div>
+            {% endif %}
+
+            <div class="row align-items-center g-4">
+                <div class="col-md-4 text-center">
+                    <div class="emoji-geant">{{ r.emoji }}</div>
+                    <h2 class="fw-bold mt-2 text-{{ r.classe }}">{{ r.libelle }}</h2>
+                    <p class="text-muted mb-0">Confiance : <strong>{{ r.confiance }} %</strong></p>
+                </div>
+
+                <div class="col-md-8">
+                    <h6 class="fw-semibold">Répartition des sentiments</h6>
+                    {% for cle, couleur, nom in [('positif','success','😊 Positif'),
+                                                 ('neutre','secondary','😐 Neutre'),
+                                                 ('negatif','danger','😠 Négatif')] %}
+                        <div class="d-flex align-items-center mb-2">
+                            <div style="width:110px">{{ nom }}</div>
+                            <div class="progress flex-grow-1" style="height: 16px;">
+                                <div class="progress-bar bg-{{ couleur }}" style="width: {{ r.scores[cle] }}%"></div>
+                            </div>
+                            <div class="ms-2 fw-semibold" style="width:60px">{{ r.scores[cle] }} %</div>
+                        </div>
+                    {% endfor %}
+
+                    <h6 class="fw-semibold mt-4">Polarité : {{ r.polarite }}</h6>
+                    <div class="jauge my-3"><div class="marqueur" style="left: {{ r.position }}%"></div></div>
+                    <div class="d-flex justify-content-between small text-muted">
+                        <span>−1 (très négatif)</span><span>0</span><span>+1 (très positif)</span>
+                    </div>
+                </div>
+            </div>
+
+            <hr class="my-4">
+
+            <div class="row g-3">
+                <div class="col-6 col-md-3"><div class="tuile"><small>Langue</small><strong>{{ r.langue_nom }}</strong></div></div>
+                <div class="col-6 col-md-3"><div class="tuile"><small>Mots</small><strong>{{ r.nb_mots }}</strong></div></div>
+                <div class="col-6 col-md-3"><div class="tuile"><small>Phrases</small><strong>{{ r.nb_phrases }}</strong></div></div>
+                <div class="col-6 col-md-3"><div class="tuile">
+                    <small>Moteur · temps</small>
+                    <strong>{{ 'IA' if r.moteur == 'ia' else 'Lexique' }} · {{ r.temps }} s</strong>
+                </div></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card carte h-100">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold">🔑 Mots-clés</h5>
+                    <p class="text-muted small">Vert : positif · Rouge : négatif · Gris : neutre</p>
+                    {% if r.mots_cles %}
+                        {% for m in r.mots_cles %}
+                            <span class="badge text-bg-{{ m.classe }} fs-6 fw-normal me-1 mb-2" dir="auto">
+                                {{ m.mot }}{% if m.n > 1 %} ×{{ m.n }}{% endif %}
+                            </span>
+                        {% endfor %}
+                    {% else %}
+                        <p class="text-muted mb-0">Aucun mot-clé détecté.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card carte h-100">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold">📑 Analyse phrase par phrase</h5>
+                    {% for p in r.phrases %}
+                        <div class="phrase border-start border-4 border-{{ p.classe }}">
+                            <div class="phrase-texte" dir="auto">{{ p.texte }}</div>
+                            <div class="small mt-1">
+                                <span class="badge text-bg-{{ p.classe }}">{{ p.emoji }} {{ p.libelle }}</span>
+                                <span class="text-muted ms-2">polarité {{ p.polarite }} · confiance {{ p.confiance }} %</span>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <p class="text-center text-muted small mt-4">
+        Analyse automatique : les résultats sont indicatifs, notamment pour l'ironie et les dialectes arabes.
+    </p>
+</main>
+
+<script>
+    const EXEMPLES = {
+        fr: "J'adore ce produit, la qualité est excellente ! Par contre, la livraison était très lente et le service client décevant.",
+        en: "The movie was absolutely wonderful and the acting was brilliant. However, the ending was boring and I did not like it.",
+        ar: "الخدمة كانت ممتازة والموظف لطيف. لكن الأسعار غالية والتوصيل بطيء."
+    };
+
+    const zone = document.getElementById('rawtext');
+    const compteur = document.getElementById('compteur');
+    const majCompteur = () => compteur.textContent = zone.value.length;
+    zone.addEventListener('input', majCompteur);
+    majCompteur();
+
+    document.querySelectorAll('[data-exemple]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            zone.value = EXEMPLES[btn.dataset.exemple];
+            majCompteur();
+            zone.focus();
+        });
+    });
+
+    document.getElementById('formulaire').addEventListener('submit', () => {
+        document.getElementById('chargement').style.display = 'flex';
+    });
+    // Masque l'indicateur si l'utilisateur revient en arrière (cache du navigateur)
+    window.addEventListener('pageshow', () => {
+        document.getElementById('chargement').style.display = 'none';
+    });
+</script>
+</body>
+</html>
